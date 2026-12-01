@@ -17,6 +17,10 @@
 // Constant node (value 1) that feeds each hidden node its ES bias.
 #define ES_BIAS_NODE "ESBias"
 
+// With a feature graph, inputs fill a band this tall along the bottom of the
+// substrate (which is 2 tall) instead of sitting on a single line.
+#define ES_INPUT_BAND_HEIGHT (0.5f)
+
 //DATASET PROCESSING FUNCTION DECLARATIONS
 // Kept file-local (anonymous namespace) so they don't clash with the identical
 // helpers in HCUBE_AIDSExploitExperiment.cpp at link time.
@@ -30,6 +34,15 @@ bool isString(string&);
 bool isIndexInVector(int, vector<int>&);
 int getIndexFromVector(int, vector<int>&);
 bool isStringInVector(string&, vector<string>&);
+
+// One row of features.csv, written by ui/feature_graph.py.
+struct FeatureRow
+{
+    float x, y;
+    int community;
+    float degree;
+};
+bool loadFeatureGraph(const string&, map<string, FeatureRow>&);
 }
 
 
@@ -189,6 +202,12 @@ namespace HCUBE
         genes.push_back(GeneticNodeGene("Y2", "NetworkSensor", 0, false));
         genes.push_back(GeneticNodeGene("D", "NetworkSensor", 0, false));
         genes.push_back(GeneticNodeGene("Angle", "NetworkSensor", 0, false));
+        if (hasFeatureGraph)
+        {
+            genes.push_back(GeneticNodeGene("SameComm", "NetworkSensor", 0, false));
+            genes.push_back(GeneticNodeGene("DegPre", "NetworkSensor", 0, false));
+            genes.push_back(GeneticNodeGene("DegPost", "NetworkSensor", 0, false));
+        }
         genes.push_back(GeneticNodeGene("LinkGate", "NetworkOutputNode", 1, false, ACTIVATION_FUNCTION_SIGMOID));
         genes.push_back(GeneticNodeGene("LinkWeight", "NetworkOutputNode", 1, false, ACTIVATION_FUNCTION_SIGMOID));
         genes.push_back(GeneticNodeGene("NodeGate", "NetworkOutputNode", 1, false, ACTIVATION_FUNCTION_SIGMOID));
@@ -220,12 +239,37 @@ namespace HCUBE
 
         layout = ES::Substrate();
 
+        // Optional feature graph (features.csv beside subset.csv): related features
+        // sit near each other, and each input carries its community and degree.
+        map<string, FeatureRow> features;
+        bool fileFound = loadFeatureGraph("features.csv", features);
+        hasFeatureGraph = fileFound;
+        float maxDegree = 0.f;
+        for (int i = 0; hasFeatureGraph && i < numNodesIn; i++)
+        {
+            map<string, FeatureRow>::iterator it = features.find(dataNames[i]);
+            hasFeatureGraph = (it != features.end());
+            if (hasFeatureGraph) maxDegree = max(maxDegree, it->second.degree);
+        }
+
         for (int i = 0; i < numNodesIn; i++)
         {
             ES::Node n{};
             n.ID = i;
             n.isInput = true;
-            n.pos = { numNodesIn > 1 ? -1.f + 2.f * i / (numNodesIn - 1) : 0.f, -1.f };
+            if (hasFeatureGraph)
+            {
+                const FeatureRow& f = features[dataNames[i]];
+                // Keep the graph's layout but squeeze it into a band along the
+                // bottom, so signals still flow upward to the outputs.
+                n.pos = { f.x, -1.f + (f.y + 1.f) * 0.5f * ES_INPUT_BAND_HEIGHT };
+                n.community = f.community;
+                n.degree = maxDegree > 0.f ? f.degree / maxDegree : 0.f;
+            }
+            else
+            {
+                n.pos = { numNodesIn > 1 ? -1.f + 2.f * i / (numNodesIn - 1) : 0.f, -1.f };
+            }
             layout.inputs.push_back(n);
         }
 
@@ -239,6 +283,19 @@ namespace HCUBE
         }
 
         cout << "done!\n";
+
+        if (hasFeatureGraph)
+        {
+            cout << "Feature graph: loaded " << numNodesIn << " features from features.csv\n";
+        }
+        else if (fileFound)
+        {
+            cout << "Feature graph: features.csv does not match this dataset's columns, ignoring it\n";
+        }
+        else
+        {
+            cout << "Feature graph: none (no features.csv), inputs laid out in a line\n";
+        }
     }
 
     void ESExperiment::populateSubstrate(boost::shared_ptr<NEAT::GeneticIndividual> individual)
@@ -250,6 +307,25 @@ namespace HCUBE
         ES::Substrate sub = layout;
         ES::ESNodeConfig nodeConfig;
         ES::ESNodeExplorer(nodeConfig).discoverHiddenNodes(cppn, sub);
+
+        if (hasFeatureGraph)
+        {
+            // A hidden node takes the community of the feature it sits closest to,
+            // so SameComm tells the CPPN a link stays inside one feature group.
+            for (ES::Node& h : sub.hiddens)
+            {
+                float nearest = 1e30f;
+                for (const ES::Node& in : sub.inputs)
+                {
+                    float dx = in.pos.x - h.pos.x, dy = in.pos.y - h.pos.y;
+                    if (dx * dx + dy * dy < nearest)
+                    {
+                        nearest = dx * dx + dy * dy;
+                        h.community = in.community;
+                    }
+                }
+            }
+        }
 
         vector<ES::Link> esLinks;
         ES::ESLinkConfig linkConfig;
@@ -639,6 +715,34 @@ bool isStringInVector(string& s, vector<string>& sv)
     }
 
     return false;
+}
+
+// Reads features.csv (name,x,y,community,degree). False if missing or unreadable.
+bool loadFeatureGraph(const string& path, map<string, FeatureRow>& rows)
+{
+    ifstream in(path.c_str());
+    if (!in.is_open()) return false;
+
+    string line;
+    getline(in, line); // header row
+    while (getline(in, line))
+    {
+        vector<string> t;
+        getCSVRowTokens(line, t);
+        if (t.size() < 5) continue;
+
+        try
+        {
+            FeatureRow r = { stof(t[1]), stof(t[2]), stoi(t[3]), stof(t[4]) };
+            rows[t[0]] = r;
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+    }
+
+    return !rows.empty();
 }
 
 } // namespace

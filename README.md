@@ -132,9 +132,32 @@ The folder you pass must contain:
 - **`params.dat`**, the genetic algorithm settings. Start from
   `HyperNEAT/NE/HyperNEAT/out/data/AIDSExploitExperiment.dat` and adjust `PopulationSize` and
   `MaxGenerations`. `ExperimentType 0` is the AIDS experiment (the Explore and Balanced variants
-  are unfinished stubs, and `3` is the XOR demo).
+  are unfinished stubs, and `3` is the XOR demo). `4` is ES-HyperNEAT (see below).
 
 The result is written to `output.xml` in the same folder.
+
+### ES-HyperNEAT and the feature graph (experimental)
+
+`ExperimentType 4` runs ES-HyperNEAT. Instead of a fixed layer of 200 hidden nodes, each evolved
+CPPN chooses its own hidden nodes and links.
+
+ES can also use a **feature graph**: one node per input feature, with links between features
+whose values move together. Build it from the training CSV:
+
+```bash
+python3 ui/feature_graph.py path/to/folder/subset.csv --plot
+```
+
+This writes `features.csv`, `feature_edges.csv` and, with `--plot`, `feature_graph.png` next to
+`subset.csv`. It needs `numpy` and `networkx` (and `matplotlib` for `--plot`).
+
+When `features.csv` is in the run folder, ES places related features near each other and tells
+the CPPN each feature's community and number of links. Without it, the inputs sit in a line in
+column order. Build the graph from training rows only.
+
+In IDS Studio, set `ExperimentType 4.0` in
+`HyperNEAT/NE/HyperNEAT/out/data/AIDSExploitExperiment.dat`. The graph is then built for each
+job automatically.
 
 ### Getting NSL-KDD
 

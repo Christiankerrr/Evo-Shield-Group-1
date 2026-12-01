@@ -4,7 +4,8 @@
 Drop a CSV in the browser, pick the label column and features, and train the
 HyperNEAT trainer (running in the Colima/Docker container `hn`) with live charts.
 
-Standard library only. Run from anywhere:
+Standard library only, apart from the optional feature graph for ES runs
+(feature_graph.py: numpy and networkx). Run from anywhere:
     python3 ui/server.py            # then open http://127.0.0.1:8765
 """
 import csv
@@ -257,9 +258,38 @@ def log(job, line):
         del job["log"][:100]
 
 
+def build_feature_graph(job):
+    """ES runs (ExperimentType 4) place their inputs from a feature graph.
+
+    Optional: it needs numpy and networkx. Without them, or if it fails, the trainer
+    falls back to laying the inputs out in a line.
+    """
+    with open(os.path.join(job["dir"], "params.dat")) as f:
+        m = re.search(r"(?m)^ExperimentType\s+([\d.]+)", f.read())
+    if not m or int(float(m.group(1))) != 4:
+        return
+    try:
+        import feature_graph
+        s = feature_graph.build(os.path.join(job["dir"], "subset.csv"))
+        log(job, "Feature graph: %(features)d features, %(edges)d edges, %(communities)d communities" % s)
+        # the page draws the graph from these
+        with open(os.path.join(job["dir"], "features.csv"), newline="") as f:
+            nodes = [{"name": r["name"], "x": float(r["x"]), "y": float(r["y"]),
+                      "community": int(r["community"]), "degree": int(r["degree"])}
+                     for r in csv.DictReader(f)]
+        with open(os.path.join(job["dir"], "feature_edges.csv"), newline="") as f:
+            edges = [{"a": r["a"], "b": r["b"], "weight": float(r["weight"])} for r in csv.DictReader(f)]
+        job["featureGraph"] = {"nodes": nodes, "edges": edges}
+    except ImportError as e:
+        log(job, "Feature graph skipped (%s). To enable it: pip install numpy networkx" % e)
+    except Exception as e:
+        log(job, "Feature graph skipped: %s" % e)
+
+
 def run_job(job):
     jdir, cdir = job["dir"], container_path(job["dir"])
     try:
+        build_feature_graph(job)
         job["state"], job["phase"] = "building", "Checking the trainer is up to date"
         docker(["start", CONTAINER], timeout=120)
         mk = docker(["exec", CONTAINER, "bash", "-lc", "cd %s && make -j4 2>&1 | tail -20" % BUILD_DIR], timeout=1800)

@@ -30,6 +30,12 @@ static bool contains(const ESLinkExplorer::Box& b, const Vec2& p)
 	return inside;
 }
 
+// 1 when both nodes belong to the same feature-graph community, else 0.
+static float sameCommunity(const Node& a, const Node& b)
+{
+	return (a.community >= 0 && a.community == b.community) ? 1.f : 0.f;
+}
+
 void ESLinkExplorer::removeLinks(const CPPN& cppn, const Substrate& sub, std::vector<Link>& links)
 {
 	links.clear();
@@ -103,7 +109,7 @@ void ESLinkExplorer::refineCell(const CPPN& cppn, const std::vector<Node*>& pres
 			auto* pre = pres[i];
 			const float d = dist(pre->pos, post->pos);
 			const float ang = angle(pre->pos, post->pos);
-			auto outL = cppn.evalLink(pre->pos.x, pre->pos.y, post->pos.x, post->pos.y, d, ang, /*sameComm placeholder*/0.f, /*degPre placeholder*/0.f, /*degPost placeholder*/0.f, 1.f);
+			auto outL = cppn.evalLink(pre->pos.x, pre->pos.y, post->pos.x, post->pos.y, d, ang, sameCommunity(*pre, *post), pre->degree, post->degree, 1.f);
 			gates.push_back(outL.g);
 		}
 	}
@@ -142,7 +148,7 @@ void ESLinkExplorer::refineCell(const CPPN& cppn, const std::vector<Node*>& pres
 		{
 			const float d = dist(pre->pos, post->pos);
 			const float ang = angle(pre->pos, post->pos);
-			auto outL = cppn.evalLink(pre->pos.x, pre->pos.y, post->pos.x, post->pos.y, d, ang, /*sameComm placeholder*/0.f, /*degPre placeholder*/0.f, /*degPost placeholder*/0.f, 1.f);
+			auto outL = cppn.evalLink(pre->pos.x, pre->pos.y, post->pos.x, post->pos.y, d, ang, sameCommunity(*pre, *post), pre->degree, post->degree, 1.f);
 			if (outL.g > cfg.tauExist)
 			{
 				float w = outL.w * std::exp(-cfg.betaDist * d);

@@ -11,13 +11,22 @@ static inline float toUnit(double v)
 	return static_cast<float>(0.5 * (v + 1.0));
 }
 
+// The graph inputs are only evolved when a feature graph was loaded, so check the
+// network itself; a population saved without them still loads and runs.
+CPPN::CPPN(NEAT::FastNetwork<double>* network)
+	: net(network), graphInputs(network->hasNode("SameComm"))
+{
+}
+
 LinkOut CPPN::evalLink(float x1, float y1, float x2, float y2, float d, float angle, float sameComm, float degPre, float degPost, float bias) const
 {
-	// sameComm, degPre and degPost are still always 0 in the explorers, so they are
-	// not CPPN inputs yet. Add genes for them once they carry graph information.
-	(void)sameComm; (void)degPre; (void)degPost;
-
 	net->reinitialize();
+	if (graphInputs)
+	{
+		net->setValue("SameComm", sameComm);
+		net->setValue("DegPre", degPre);
+		net->setValue("DegPost", degPost);
+	}
 	net->setValue("X1", x1);
 	net->setValue("Y1", y1);
 	net->setValue("X2", x2);

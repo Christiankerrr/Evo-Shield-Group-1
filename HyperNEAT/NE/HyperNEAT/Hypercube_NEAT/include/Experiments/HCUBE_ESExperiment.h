@@ -18,6 +18,10 @@ namespace HCUBE
         // Fixed input/output node positions; hidden nodes are added per individual.
         ES::Substrate layout;
 
+        // True when features.csv was loaded: inputs are placed from the feature
+        // graph and the CPPN gets the SameComm/DegPre/DegPost inputs.
+        bool hasFeatureGraph;
+
         int numNodesIn, numNodesOut, numScenarios;
 
         vector<string> dataNames;

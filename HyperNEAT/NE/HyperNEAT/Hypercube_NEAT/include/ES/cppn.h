@@ -26,11 +26,12 @@ struct NodeOut
 //
 // The NEAT network must have these nodes (see ESExperiment::createInitialPopulation):
 //   inputs:  Bias, X1, Y1, X2, Y2, D, Angle
+//            and, when a feature graph is in use: SameComm, DegPre, DegPost
 //   outputs: LinkGate, LinkWeight, NodeGate, NodeBias
 class CPPN
 {
 	public:
-		explicit CPPN(NEAT::FastNetwork<double>* network) : net(network) {}
+		explicit CPPN(NEAT::FastNetwork<double>* network);
 
 		// link head inputs: pre(x,y), post(x,y), distance d, angle, sameComm, degPre, degPost, bias(1)
 		LinkOut evalLink(float x1, float y1, float x2, float y2, float d,
@@ -41,6 +42,7 @@ class CPPN
 
 	private:
 		NEAT::FastNetwork<double>* net; // not owned
+		bool graphInputs;               // the network has the feature-graph inputs
 };
 
 } // namespace ES
